@@ -44,8 +44,9 @@ Undo/redo covers every step; the project autosaves in the browser and round-trip
 
 ## Showcase boards
 
-One board per component, each made from real output of the running tool
-(`npm run boards` regenerates them).
+One board per component, each made from real output of the running tool. To regenerate them,
+build and serve the app (`npm run build && npm run preview`) and run `npm run boards` in a second
+terminal (needs Playwright with Chromium).
 
 | | | |
 |---|---|---|
