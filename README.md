@@ -67,6 +67,10 @@ terminal (needs Playwright with Chromium).
 
 ## Photoreal render
 
+| | |
+|---|---|
+| ![Arbor No. 4 in weathered steel](docs/render/arbor-no-4.jpg) | ![Weld beads along the seams](docs/render/arbor-no-4-detail.jpg) |
+
 `scripts/render.py` renders any sculpture in weathered, grungy steel with Blender Cycles (4.x). It is
 fully procedural, with no texture files or HDRI: mill scale and bare metal per plate, temper colours
 along the welds, rust blooming from crevices and running down the plates, bright wear on the edges,
