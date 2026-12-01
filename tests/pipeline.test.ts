@@ -141,8 +141,8 @@ for (const gen of GENERATORS) {
         }
         expect(placed.size).toBe(unf.parts.length);
         expect(plan.steps.reduce((s, st) => s + st.welds.length, 0)).toBe(unf.seams.length);
-        // only the first part of a limb standing on its own base plate may start loose
-        expect(loose).toBeLessThanOrEqual(project.skeleton.nodes.filter((n) => n.support).length);
+        // after the base plates, no part is ever fitted in mid-air
+        expect(loose).toBe(0);
       });
 
       it(`seed ${seed}: analysis runs and the exports are well formed`, () => {

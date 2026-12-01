@@ -140,31 +140,32 @@ export function planAssembly(mesh: Mesh, unf: Unfolding, sk: Skeleton, chains: C
     placed[b] = 1;
     order.push(b);
   }
-  const groupsInOrder = Array.from(new Set(unf.parts.map((p) => rank(p.id)))).sort((a, b) => a - b);
-  for (const g of groupsInOrder) {
-    const mine = unf.parts.filter((p) => !placed[p.id] && rank(p.id) === g).map((p) => p.id);
-    while (mine.length) {
-      // prefer a part that touches the built structure; among those, the lowest
-      let best = -1;
-      let bestKey = Infinity;
-      for (let i = 0; i < mine.length; i++) {
-        const p = mine[i];
-        let touches = false;
-        for (const q of nb[p]) if (placed[q]) {
-          touches = true;
-          break;
-        }
-        const key = (touches ? 0 : 1e6) + centroid[p][2];
-        if (key < bestKey) {
-          bestKey = key;
-          best = i;
-        }
+  // Then always the next part that touches steel already in place: first within the limb being
+  // built, otherwise in the earliest limb that can be reached, lowest part first. The plate mesh is
+  // one connected surface, so after the base plates no part ever has to be held in mid-air.
+  const remaining = new Set<number>();
+  for (const p of unf.parts) if (!placed[p.id]) remaining.add(p.id);
+  let current = -1;
+  while (remaining.size) {
+    let best = -1;
+    let bestKey = Infinity;
+    for (const p of remaining) {
+      let touches = false;
+      for (const q of nb[p]) if (placed[q]) {
+        touches = true;
+        break;
       }
-      const p = mine[best];
-      mine.splice(best, 1);
-      placed[p] = 1;
-      order.push(p);
+      const r = rank(p);
+      const key = (touches ? 0 : 1e12) + (r === current ? 0 : 1e8 + r * 1e4) + centroid[p][2];
+      if (key < bestKey) {
+        bestKey = key;
+        best = p;
+      }
     }
+    remaining.delete(best);
+    placed[best] = 1;
+    order.push(best);
+    current = rank(best);
   }
 
   // steps
@@ -185,6 +186,7 @@ export function planAssembly(mesh: Mesh, unf: Unfolding, sk: Skeleton, chains: C
       i++;
     }
     let sub = groupOf.get(g);
+    if (sub && sub.lastStep !== steps.length - 1) sub = undefined; // the limb is resumed later: a new run
     if (!sub) {
       sub = { id: groups.length, label: isBase ? 'Base' : letters(groups.filter((x) => x.chain !== -2).length), chain: isBase ? -2 : partChain[first], parts: [], firstStep: steps.length, lastStep: steps.length };
       groups.push(sub);
