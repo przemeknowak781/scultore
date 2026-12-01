@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "generate": "tsx scripts/generate.ts",
     "boards": "tsx scripts/primer.ts && node scripts/boards.cjs capture && node scripts/boards.cjs compose",
-    "check:exports": "node scripts/check-exports.cjs"
+    "check:exports": "node scripts/check-exports.cjs",
+    "render:scene": "tsx scripts/render-scene.ts"
   },
   "dependencies": {
     "fflate": "^0.8.3",

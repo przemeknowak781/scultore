@@ -42,6 +42,10 @@ Requires Node 22. Runtime dependencies are `three` and `fflate` (both MIT).
 
 Undo/redo covers every step; the project autosaves in the browser and round-trips through its JSON file.
 
+On phones and small windows the layout folds: portrait stacks the model over the controls, landscape
+puts them side by side, and the sheets, build steps and dossier take the model's place with a switch
+back to 3D. Joints are selected by tap and inserted by double-tap.
+
 ## Showcase boards
 
 Five primer boards explain the tool from scratch; fifteen more show one component each. All are made
@@ -60,6 +64,19 @@ terminal (needs Playwright with Chromium).
 | [![07](docs/boards/board-07.jpg)](docs/boards/board-07.jpg) Auto-size | [![08](docs/boards/board-08.jpg)](docs/boards/board-08.jpg) Analysis-placed struts | [![09](docs/boards/board-09.jpg)](docs/boards/board-09.jpg) Flux: form from analysis |
 | [![10](docs/boards/board-10.jpg)](docs/boards/board-10.jpg) Unfolding | [![11](docs/boards/board-11.jpg)](docs/boards/board-11.jpg) Fold or weld | [![12](docs/boards/board-12.jpg)](docs/boards/board-12.jpg) Cut files |
 | [![13](docs/boards/board-13.jpg)](docs/boards/board-13.jpg) Build sequence | [![14](docs/boards/board-14.jpg)](docs/boards/board-14.jpg) Dossier | [![15](docs/boards/board-15.jpg)](docs/boards/board-15.jpg) Model files and card maquette |
+
+## Photoreal render
+
+`scripts/render.py` renders any sculpture in weathered, grungy steel with Blender Cycles (4.x). It is
+fully procedural, with no texture files or HDRI: mill scale and bare metal per plate, temper colours
+along the welds, rust blooming from crevices and running down the plates, bright wear on the edges,
+and a real weld bead along every seam the unfolding produced.
+
+```bash
+npm run render:scene -- arbor 4          # or a saved project: npm run render:scene -- my.scultore.json
+blender -b --python scripts/render.py -- out/render/arbor-no-4.scene.json out/render/arbor-no-4.png
+# options: shot=hero|detail  res=1920x1080  samples=256  view=32  sun=-55  sun_el=24  grunge=0..1
+```
 
 ## How it works
 
@@ -160,7 +177,7 @@ src/core/            pure TypeScript, no DOM: runs in the browser, a worker or N
   exporters.ts       OBJ, STL, 3D DXF, CSV
   pipeline.ts        project defaults and the stages wired together
 src/ui/              three.js viewport, panels, worker
-scripts/             headless generation, export check, showcase boards
+scripts/             headless generation, export check, showcase boards, photoreal render
 tests/               vitest
 docs/RESEARCH.md     survey of existing GitHub projects and what was taken from them
 docs/boards/         the showcase boards
