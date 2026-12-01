@@ -567,3 +567,102 @@ export function unfold(mesh: Mesh, topo: Topology, o: UnfoldOptions): Unfolding 
   }
   return { parts, seams, facePart, edgeSeam, stats: { parts: parts.length, folds: nFold, flats: nFlat, seams: seams.length, weldMM, foldMM, areaMM2 } };
 }
+
+/**
+ * A part caught somewhere between "as built" (t = 1) and "flat on the sheet" (t = 0): every bend of
+ * its fold tree is opened by the same fraction, the largest facet staying where it is.
+ * Returns 9 numbers (three corners) per facet, in the order of `part.faces`, in metres.
+ */
+export function foldedPart(mesh: Mesh, topo: Topology, part: Part, t: number): Float64Array {
+  const P = mesh.pos;
+  const T = mesh.tri;
+  const faces = part.faces;
+  const slot = new Map<number, number>();
+  faces.forEach((f, i) => slot.set(f, i));
+  const hinge = new Set(part.folds.map((f) => f.edge));
+  const normal = (f: number): [number, number, number] => {
+    const a = T[f * 3] * 3, b = T[f * 3 + 1] * 3, c = T[f * 3 + 2] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const n: [number, number, number] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const l = Math.hypot(n[0], n[1], n[2]) || 1;
+    return [n[0] / l, n[1] / l, n[2] / l];
+  };
+  // root: the largest facet
+  let root = faces[0];
+  let big = -1;
+  for (const f of faces) {
+    const a = T[f * 3] * 3, b = T[f * 3 + 1] * 3, c = T[f * 3 + 2] * 3;
+    const area = Math.hypot(
+      (P[b + 1] - P[a + 1]) * (P[c + 2] - P[a + 2]) - (P[b + 2] - P[a + 2]) * (P[c + 1] - P[a + 1]),
+      (P[b + 2] - P[a + 2]) * (P[c] - P[a]) - (P[b] - P[a]) * (P[c + 2] - P[a + 2]),
+      (P[b] - P[a]) * (P[c + 1] - P[a + 1]) - (P[b + 1] - P[a + 1]) * (P[c] - P[a]),
+    );
+    if (area > big) {
+      big = area;
+      root = f;
+    }
+  }
+  // affine map per facet: p -> M p + d (row-major 3x3 + translation)
+  const maps = new Map<number, Float64Array>([[root, Float64Array.from([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])]]);
+  const queue = [root];
+  while (queue.length) {
+    const f = queue.pop()!;
+    const Mf = maps.get(f)!;
+    const nf = normal(f);
+    for (let k = 0; k < 3; k++) {
+      const e = topo.faceE[f * 3 + k];
+      if (!hinge.has(e)) continue;
+      const g = topo.edgeF[e * 2] === f ? topo.edgeF[e * 2 + 1] : topo.edgeF[e * 2];
+      if (g < 0 || !slot.has(g) || maps.has(g)) continue;
+      const a = topo.edgeV[e * 2] * 3;
+      const b = topo.edgeV[e * 2 + 1] * 3;
+      let ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+      const ul = Math.hypot(ux, uy, uz) || 1;
+      ux /= ul;
+      uy /= ul;
+      uz /= ul;
+      const ng = normal(g);
+      // signed angle about the hinge that lays g into the plane of f
+      const cx = ng[1] * nf[2] - ng[2] * nf[1], cy = ng[2] * nf[0] - ng[0] * nf[2], cz = ng[0] * nf[1] - ng[1] * nf[0];
+      const phi = Math.atan2(cx * ux + cy * uy + cz * uz, ng[0] * nf[0] + ng[1] * nf[1] + ng[2] * nf[2]) * (1 - t);
+      const c = Math.cos(phi), s2 = Math.sin(phi), v = 1 - c;
+      // rotation about the hinge axis through vertex a
+      const R = [
+        c + ux * ux * v, ux * uy * v - uz * s2, ux * uz * v + uy * s2,
+        uy * ux * v + uz * s2, c + uy * uy * v, uy * uz * v - ux * s2,
+        uz * ux * v - uy * s2, uz * uy * v + ux * s2, c + uz * uz * v,
+      ];
+      const ax = P[a], ay = P[a + 1], az = P[a + 2];
+      const tx = ax - (R[0] * ax + R[1] * ay + R[2] * az);
+      const ty = ay - (R[3] * ax + R[4] * ay + R[5] * az);
+      const tz = az - (R[6] * ax + R[7] * ay + R[8] * az);
+      // Mg = Mf o L
+      const Mg = new Float64Array(12);
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) Mg[i * 3 + j] = Mf[i * 3] * R[j] + Mf[i * 3 + 1] * R[3 + j] + Mf[i * 3 + 2] * R[6 + j];
+        Mg[9 + i] = Mf[i * 3] * tx + Mf[i * 3 + 1] * ty + Mf[i * 3 + 2] * tz + Mf[9 + i];
+      }
+      maps.set(g, Mg);
+      queue.push(g);
+    }
+  }
+  const out = new Float64Array(faces.length * 9);
+  faces.forEach((f, i) => {
+    const M = maps.get(f);
+    for (let k = 0; k < 3; k++) {
+      const v = T[f * 3 + k] * 3;
+      const x = P[v], y = P[v + 1], z = P[v + 2];
+      if (M) {
+        out[i * 9 + k * 3] = M[0] * x + M[1] * y + M[2] * z + M[9];
+        out[i * 9 + k * 3 + 1] = M[3] * x + M[4] * y + M[5] * z + M[10];
+        out[i * 9 + k * 3 + 2] = M[6] * x + M[7] * y + M[8] * z + M[11];
+      } else {
+        out[i * 9 + k * 3] = x;
+        out[i * 9 + k * 3 + 1] = y;
+        out[i * 9 + k * 3 + 2] = z;
+      }
+    }
+  });
+  return out;
+}

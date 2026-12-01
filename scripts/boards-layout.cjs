@@ -52,6 +52,24 @@ img{display:block}
 .paper{background:#f4f1ea;border-radius:4px;box-shadow:0 18px 50px rgba(0,0,0,.55)}
 .paper svg{display:block;width:100%;height:auto}
 
+/* primer */
+.pane{flex:1;min-width:0;border-radius:12px;border:1px solid #262a31;background:radial-gradient(120% 90% at 50% 12%,#2b3037 0%,#1b1e23 55%,#15171b 100%);display:flex;flex-direction:column;overflow:hidden;position:relative}
+.pane .art{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:18px}
+.pane .art>svg{width:100%;height:100%;display:block}
+.pane.narrow{flex:.66}
+.pane.mid{flex:.8}
+.pane.wide{flex:1.25}
+.pane.wide2{flex:1.7}
+.colcap{display:flex;flex-direction:column;gap:8px;width:100%}
+.colcap .lbl{font-size:19px;color:#9aa2ad;line-height:1.25}
+.colcap .lbl b{color:#eceef1;font-weight:600}
+.verb{flex:none;width:86px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#ff6a2b;font-size:19px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+.verb .arrow{align-self:center}
+.trio{display:flex;align-items:center;width:100%;height:100%;gap:2px}
+.trio svg{flex:1;min-width:0;height:100%;max-height:100%}
+.trio .thin{flex:none;color:#59616b;font-size:44px;font-weight:300}
+.stack{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:64px 20px 20px}
+.stack img{width:100%;height:auto;border-radius:3px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 /* 02 */
 .fam{display:grid;grid-template-columns:150px repeat(5,1fr);gap:12px;width:100%;height:100%;grid-template-rows:repeat(3,1fr)}
 .fam .name{display:flex;flex-direction:column;justify-content:center}
@@ -76,11 +94,114 @@ img{display:block}
 
 function board(no, title, line, gfx, cls = '') {
   const nn = String(no).padStart(2, '0');
-  return `<section class="board" id="b${nn}"><header><div class="no">${nn}</div><div><h2>${title}</h2><p>${line}</p></div></header><div class="gfx ${cls}">${gfx}</div><footer><b>Scultore</b><span>parametric welded-plate sculpture</span><span>${nn} / 15</span></footer></section>`;
+  return `<section class="board" id="b${nn}" data-file="board-${nn}"><header><div class="no">${nn}</div><div><h2>${title}</h2><p>${line}</p></div></header><div class="gfx ${cls}">${gfx}</div><footer><b>Scultore</b><span>parametric welded-plate sculpture</span><span>${nn} / 15</span></footer></section>`;
 }
 
-function buildBoards(d) {
-  const B = [];
+/** Primer boards carry letters and come before the numbered feature boards. */
+function primerBoard(letter, title, line, gfx, cls = '') {
+  return `<section class="board primer" id="p${letter}" data-file="primer-${letter.toLowerCase()}"><header><div class="no">${letter}</div><div><h2>${title}</h2><p>${line}</p></div></header><div class="gfx ${cls}">${gfx}</div><footer><b>Scultore</b><span>how it works</span><span>${letter} / E</span></footer></section>`;
+}
+
+const verb = (word) => `<div class="verb"><span>${word}</span>${arrow}</div>`;
+const pane = (inner, cap, extra = '') => `<div class="pane ${extra}"><div class="art">${inner}</div><div class="cap">${cap}</div></div>`;
+const capOf = (big, small, lbl) => `<span class="big">${big}${small ? `<small>${small}</small>` : ''}</span><span class="sp"></span><span class="lbl" style="text-align:right">${lbl}</span>`;
+/** Caption for narrow panes: the number above its label. */
+const capCol = (big, small, lbl) => `<div class="colcap"><span class="big">${big}${small ? `<small>${small}</small>` : ''}</span><span class="lbl">${lbl}</span></div>`;
+
+function buildPrimer(p, d) {
+  const P = [];
+  const { A, C, D, E, hero } = p;
+
+  // A ---- the idea: sheet -> cut -> bend -> weld ----------------------------------------------------------
+  P.push(
+    primerBoard(
+      'A',
+      'Built like a paper model, in steel',
+      'Flat sheet in, sculpture out. Every part is cut, bent on its fold lines and welded along numbered seams.',
+      pane(A.sheet, capCol('1', 'sheet', `<b>1500 × 3000 mm</b>, one of ${hero.sheets}`), 'narrow') +
+        verb('cut') +
+        pane(A.flat, capCol(p.part, '', `<b>one flat part</b>: ${D.facets} plates in a strip`), 'wide') +
+        verb('bend') +
+        pane(A.folded, capCol(D.bends, 'bends', '<b>folded</b> on its lines'), 'mid') +
+        verb('weld') +
+        pane(A.sculpture, capCol(hero.parts, 'parts', `<b>welded together</b> · ${n1(hero.height)} m tall, from ${hero.sheets} sheets`), 'wide'),
+    ),
+  );
+
+  // B ---- operation: six tabs, one model ----------------------------------------------------------------------
+  {
+    const tabs = [
+      ['Form', 'generate a form', 'p-form.jpg'],
+      ['Edit', 'reshape its skeleton', 'p-edit.jpg'],
+      ['Structure', 'check, size, brace', 'p-structure.jpg'],
+      ['Fabricate', 'unfold and nest', 'p-fabricate.jpg'],
+      ['Assemble', 'sequence the build', 'p-assemble.jpg'],
+    ];
+    let g = '';
+    tabs.forEach((t, i) => {
+      g += `<div class="tile">${img(t[2])}<span class="tag">${i + 1} ${t[0]}</span><div class="cap"><span class="lbl" style="font-size:22px"><b>${t[1]}</b></span></div></div>`;
+    });
+    const pages = (d.b14 ? d.b14.shown : []).filter((x) => /Cover|Cut sheets|Assembly/.test(x.title)).slice(0, 3);
+    g += `<div class="tile" style="background:#23272d"><div class="stack">${pages.map((x) => img(x.file)).join('')}</div><span class="tag hot">6 Export</span><div class="cap"><span class="lbl" style="font-size:22px"><b>files and dossier</b></span></div></div>`;
+    P.push(primerBoard('B', 'Six steps, one model', 'Each tab is another view of the same sculpture. Change it anywhere and everything downstream follows.', g));
+  }
+
+  // C ---- principle 1: skeleton -> skin -> plates ----------------------------------------------------------------
+  P.push(
+    primerBoard(
+      'C',
+      'You design a skeleton, not a mesh',
+      'A few dozen joints with radii define the form. The tool wraps them in a skin and reduces it to flat plates.',
+      pane(C.skeleton, capOf(C.joints, 'joints', '<b>the design</b><br>position + radius each')) +
+        verb('wrap') +
+        pane(C.skin, capOf(n0(C.rawFaces), 'triangles', '<b>a smooth skin</b><br>limbs blended')) +
+        verb('reduce') +
+        pane(C.plates, capOf(C.plateCount, 'plates', '<b>the sculpture</b><br>flat, cuttable, weldable')),
+    ),
+  );
+
+  // D ---- principle 2: every edge is a bend or a weld ---------------------------------------------------------------
+  {
+    const strip3 = `<div class="trio">${D.states.map((v, i) => v + (i < 2 ? '<span class="thin">›</span>' : '')).join('')}</div>`;
+    const legend = `<div class="chips" style="justify-content:flex-end"><span class="chip"><i style="border-color:#1f6fd6;border-top-style:dashed"></i>bend one way</span><span class="chip"><i style="border-color:#d6402b;border-top-style:dashed"></i>bend the other</span><span class="chip"><b style="color:#39c48d">39</b>seam number</span></div>`;
+    P.push(
+      primerBoard(
+        'D',
+        'Every edge is a bend or a weld',
+        'A part is a strip of plates that opens flat. Inner edges are bends; its outline is weld seams, numbered to match the neighbours.',
+        pane(D.inplace, capCol(p.part, '', `<b>one part</b> of ${hero.parts}`), 'narrow') +
+          verb('open') +
+          pane(strip3, capOf(D.bends, 'bends', '<b>it unrolls</b> along its fold lines'), 'wide2') +
+          verb('flat') +
+          `<div class="pane wide2"><div class="art" style="padding:26px 30px">${D.pattern}</div><div class="cap" style="flex-direction:column;align-items:stretch;gap:12px"><div style="display:flex;align-items:baseline;gap:14px">${capOf(D.seams, 'seams', '<b>the outline is welded</b>')}</div>${legend}</div></div>`,
+      ),
+    );
+  }
+
+  // E ---- principle 3: the skeleton is also the structural model -------------------------------------------------------
+  {
+    const cut = Math.round((1 - E.after / E.before) * 100);
+    const bar = `<div style="width:100%"><div class="bar"></div><div class="ticks"><span>0</span><span>${n0(E.peak)} % of capacity</span></div></div>`;
+    P.push(
+      primerBoard(
+        'E',
+        'The same skeleton carries the loads',
+        'On every edit it is analysed as a frame under its weight and the wind — and the result can resize or brace the form.',
+        pane(E.loads, capCol(E.members, 'members', '<b>weight</b> and <b>wind</b> act on the frame')) +
+          verb('moves') +
+          pane(E.deflection, capCol(n1(E.drift), 'mm', `<b>deflection</b>, shown ×${E.mag}`)) +
+          verb('strains') +
+          pane(E.util, `<div class="colcap"><span class="lbl" style="font-size:22px"><b>how hard the steel works</b></span>${bar}</div>`) +
+          verb('adapts') +
+          pane(E.adapted, `<div class="colcap"><span class="big" style="color:#ff6a2b">−${cut}<small>% steel</small></span><span class="lbl"><b>resized where idle</b>: ${n0(E.before)} → ${n0(E.after)} kg</span></div>`),
+      ),
+    );
+  }
+  return P;
+}
+
+function buildBoards(d, primer) {
+  const B = primer ? buildPrimer(primer, d) : [];
 
   // 01 ------------------------------------------------------------------------------------------------
   B.push(board(1, 'Live configurator', 'Move a slider: the plates, the steel weight and the structural check follow in <b>about a second</b>.', img('b01-ui.jpg', 'shot'), 'center'));

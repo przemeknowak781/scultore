@@ -14,7 +14,7 @@ printable fabrication dossier.
 ```bash
 npm install
 npm run dev        # the app, with hot reload, on http://localhost:5173
-npm test           # 55 tests: solver validation, geometry and fabrication invariants
+npm test           # 56 tests: solver validation, geometry and fabrication invariants
 npm run build      # static site in dist/ (any static host; relative paths)
 ```
 
@@ -44,9 +44,14 @@ Undo/redo covers every step; the project autosaves in the browser and round-trip
 
 ## Showcase boards
 
-One board per component, each made from real output of the running tool. To regenerate them,
+Five primer boards explain the tool from scratch; fifteen more show one component each. All are made
+from real output of the running tool (`scripts/primer.ts` draws the primer graphics from the pipeline). To regenerate them,
 build and serve the app (`npm run build && npm run preview`) and run `npm run boards` in a second
 terminal (needs Playwright with Chromium).
+
+| | | | | |
+|---|---|---|---|---|
+| [![A](docs/boards/primer-a.jpg)](docs/boards/primer-a.jpg) Built like a paper model, in steel | [![B](docs/boards/primer-b.jpg)](docs/boards/primer-b.jpg) Six steps, one model | [![C](docs/boards/primer-c.jpg)](docs/boards/primer-c.jpg) Skeleton, skin, plates | [![D](docs/boards/primer-d.jpg)](docs/boards/primer-d.jpg) Every edge is a bend or a weld | [![E](docs/boards/primer-e.jpg)](docs/boards/primer-e.jpg) The skeleton carries the loads |
 
 | | | |
 |---|---|---|

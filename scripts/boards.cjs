@@ -2,7 +2,8 @@
 // feature and composes docs/boards/board-NN.jpg.
 //
 //   npm run build && npx vite preview --port 4173 &
-//   node scripts/boards.cjs capture [list]   # e.g. "1,2,7" - default all
+//   npx tsx scripts/primer.ts                # vector graphics of the primer boards (no browser)
+//   node scripts/boards.cjs capture [list]   # e.g. "1,2,7" - default all (0 = the primer's six tabs)
 //   node scripts/boards.cjs compose          # docs/boards/index.html -> board-NN.jpg (+ gfx/ for the slide deck)
 //
 const { chromium } = require('playwright');
@@ -52,6 +53,28 @@ const preset = (o) => `app.preset(${JSON.stringify(o)}); await app.whenIdle();`;
 const STATS = `(() => { const s = api.summarise(app.project, app.model, app.fab, app.analysis); return { facets: s.plates, weight: s.weight, parts: s.parts, weld: s.weldM, bends: s.folds, foldM: s.foldM, sheets: s.sheets, util: s.util, drift: s.drift, height: s.height, eff: s.nestEff }; })()`;
 
 const boards = {
+  // 0 ---- primer: the same sculpture seen through each of the six tabs -----------------------------------
+  0: async (page) => {
+    await run(page, `app.capture(true); ${preset(HERO)} app.setMode('form'); vp.setView({ showFigure: false, utilTop: 0 }); app.deform = 0;`);
+    await page.setViewportSize({ width: 420, height: 800 });
+    await run(page, 'vp.fit(32, 10, 0.86); return 0;');
+    await shot(page, 'p-form.jpg');
+    await run(
+      page,
+      `app.setMode('edit'); const sk = app.project.skeleton; let H = 0; for (const n of sk.nodes) H = Math.max(H, n.p[2]);
+       let best = null, bd = -1; for (const n of sk.nodes) { if (n.support || n.p[2] < 0.45 * H || n.p[2] > 0.7 * H) continue; const d = Math.hypot(n.p[0], n.p[1]); if (d > bd) { bd = d; best = n; } }
+       app.pickNode(best.id);`,
+    );
+    await shot(page, 'p-edit.jpg');
+    await run(page, `app.setMode('structure'); vp.setView({ utilTop: 0 });`);
+    await shot(page, 'p-structure.jpg');
+    await run(page, `app.setMode('fabricate'); app.highlightPart = -1; app.applyView();`);
+    await shot(page, 'p-fabricate.jpg');
+    const st = await run(page, `app.setMode('assemble'); const n = app.fab.plan.steps.length; app.setStep(Math.round(n * 0.55)); return { step: app.step + 1, total: n };`);
+    await shot(page, 'p-assemble.jpg');
+    data.b00 = st;
+  },
+
   // 1 ---- live configurator ----------------------------------------------------------------------------
   1: async (page) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -327,29 +350,28 @@ async function capture(list) {
 
 async function compose() {
   const { buildBoards } = require('./boards-layout.cjs');
-  const html = buildBoards(data);
+  const primerFile = path.join(IMG, 'primer.json');
+  const primer = fs.existsSync(primerFile) ? JSON.parse(fs.readFileSync(primerFile, 'utf8')) : null;
+  const html = buildBoards(data, primer);
   fs.writeFileSync(path.join(OUT, 'index.html'), html);
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
-  page.on('pageerror', (e) => console.log('[pageerror]', e.message));
-  await page.goto('file://' + path.join(OUT, 'index.html'));
-  await page.waitForLoadState('networkidle');
-  const n = await page.locator('.board').count();
-  for (let i = 0; i < n; i++) {
-    const nn = String(i + 1).padStart(2, '0');
-    await page.locator('.board').nth(i).screenshot({ path: path.join(OUT, `board-${nn}.jpg`), type: 'jpeg', quality: 92 });
-  }
-  // the graphic area alone, at double size, for the slide deck
-  const hi = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 });
-  await hi.goto('file://' + path.join(OUT, 'index.html'));
-  await hi.waitForLoadState('networkidle');
   fs.mkdirSync(path.join(OUT, 'gfx'), { recursive: true });
-  for (let i = 0; i < n; i++) {
-    const nn = String(i + 1).padStart(2, '0');
-    await hi.locator('.board').nth(i).locator('.gfx').screenshot({ path: path.join(OUT, 'gfx', `gfx-${nn}.jpg`), type: 'jpeg', quality: 90 });
+  // each board as a picture, then its graphic area alone at double size for the slide deck
+  for (const [scale, sel, dir, quality] of [[1, '', OUT, 92], [2, '.gfx', path.join(OUT, 'gfx'), 90]]) {
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: scale });
+    page.on('pageerror', (e) => console.log('[pageerror]', e.message));
+    await page.goto('file://' + path.join(OUT, 'index.html'));
+    await page.waitForLoadState('networkidle');
+    const n = await page.locator('.board').count();
+    for (let i = 0; i < n; i++) {
+      const board = page.locator('.board').nth(i);
+      const name = await board.getAttribute('data-file');
+      await (sel ? board.locator(sel) : board).screenshot({ path: path.join(dir, `${sel ? 'gfx-' : ''}${name}.jpg`), type: 'jpeg', quality });
+    }
+    if (!sel) console.log('composed', n, 'boards');
+    await page.close();
   }
   await browser.close();
-  console.log('composed', n, 'boards');
 }
 
 (async () => {

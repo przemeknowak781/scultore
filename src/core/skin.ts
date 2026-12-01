@@ -17,6 +17,8 @@ export interface SkinResult {
   /** 1 for faces lying on the ground plane (base plates). */
   faceBase: Uint8Array;
   info: { cell: number; rawFaces: number; faces: number; ms: number };
+  /** The smooth surface before it was reduced to plates (only with `keepRaw`). */
+  raw?: Mesh;
 }
 
 export interface SkinOptions {
@@ -25,6 +27,8 @@ export interface SkinOptions {
   seed?: number;
   /** Longest plate edge in metres (sheet size limit). */
   maxEdge?: number;
+  /** Also return the smooth surface the plates were reduced from (documentation). */
+  keepRaw?: boolean;
 }
 
 /** Skeleton -> watertight low-poly plate mesh. */
@@ -105,5 +109,5 @@ export function buildSkin(sk: Skeleton, sp: SkinParams, opt: SkinOptions = {}): 
     const z2 = mesh.pos[mesh.tri[f * 3 + 2] * 3 + 2];
     if (Math.abs(z0) < 1e-9 && Math.abs(z1) < 1e-9 && Math.abs(z2) < 1e-9) faceBase[f] = 1;
   }
-  return { mesh, chains, faceEdge, faceChain, faceT, faceBase, info: { cell: h, rawFaces, faces: nF, ms: Date.now() - t0 } };
+  return { mesh, chains, faceEdge, faceChain, faceT, faceBase, info: { cell: h, rawFaces, faces: nF, ms: Date.now() - t0 }, ...(opt.keepRaw ? { raw } : {}) };
 }

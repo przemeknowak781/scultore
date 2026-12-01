@@ -11,7 +11,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "generate": "tsx scripts/generate.ts",
-    "boards": "node scripts/boards.cjs capture && node scripts/boards.cjs compose",
+    "boards": "tsx scripts/primer.ts && node scripts/boards.cjs capture && node scripts/boards.cjs compose",
     "check:exports": "node scripts/check-exports.cjs"
   },
   "dependencies": {

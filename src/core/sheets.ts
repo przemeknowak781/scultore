@@ -248,6 +248,8 @@ export interface SheetSvgOptions {
   showTitle?: boolean;
   /** Draw etched labels (off for small thumbnails). */
   labels?: boolean;
+  /** Draw the sheet itself (off for a part shown on its own). */
+  frame?: boolean;
 }
 
 const f2 = (v: number) => (Math.round(v * 100) / 100).toString();
@@ -260,7 +262,7 @@ export function sheetSvg(d: SheetDrawing, o: SheetSvgOptions = {}): string {
   const k = W / px; // mm per pixel: keeps line weights constant on screen
   const y = (v: number) => H - v;
   let s = '';
-  s += `<rect x="0" y="0" width="${W}" height="${H}" fill="${o.sheetFill ?? '#ffffff'}" stroke="${LAYER_STYLE.SHEET.stroke}" stroke-width="${f2(1.2 * k)}"/>`;
+  if (o.frame !== false) s += `<rect x="0" y="0" width="${W}" height="${H}" fill="${o.sheetFill ?? '#ffffff'}" stroke="${LAYER_STYLE.SHEET.stroke}" stroke-width="${f2(1.2 * k)}"/>`;
   for (const p of d.polys) {
     if (p.layer === 'SHEET') continue;
     const st = LAYER_STYLE[p.layer];
@@ -410,11 +412,11 @@ export function sheetsDxf(sheets: SheetDrawing[]): string {
 }
 
 /** A single part's flat pattern as a stand-alone drawing (used by the assembly view). */
-export function partSvg(unf: Unfolding, partId: number, o: { labelSize: number; width?: number; fill?: string }): string {
+export function partSvg(unf: Unfolding, partId: number, o: { labelSize: number; width?: number; fill?: string; frame?: boolean }): string {
   const part = unf.parts[partId];
   const pad = o.labelSize * 1.2;
   const nesting: Nesting = { sheets: [{ index: 0, w: part.width + 2 * pad, h: part.height + 2 * pad, parts: [partId], used: part.area, usedHeight: 0 }], placed: [], efficiency: 0 };
   nesting.placed[partId] = { part: partId, sheet: 0, rot: 0, x: pad, y: pad };
   const d = drawSheets({ ...unf, parts: [part] }, nesting, { labelSize: o.labelSize, tabs: false })[0];
-  return sheetSvg(d, { width: o.width ?? 420, fill: () => o.fill ?? '#fde9dc', showTitle: false, sheetFill: 'none' });
+  return sheetSvg(d, { width: o.width ?? 420, fill: () => o.fill ?? '#fde9dc', showTitle: false, sheetFill: 'none', frame: o.frame });
 }

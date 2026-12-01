@@ -40,6 +40,8 @@ export interface RenderStyle {
   flat?: boolean;
   /** Faces drawn even when they face away (e.g. base plates seen from above). */
   doubleSided?: (f: number) => boolean;
+  /** Colour for the far side of a double-sided face (the inside of an open strip). */
+  backColor?: (f: number) => RGB;
 }
 
 export function viewDir(azimuthDeg: number, elevationDeg: number): Vec3 {
@@ -116,18 +118,20 @@ export function renderMesh(mesh: Mesh, pr: Projector, style: RenderStyle): strin
     ny /= l;
     nz /= l;
     const facing = nx * pr.dir[0] + ny * pr.dir[1] + nz * pr.dir[2];
+    let base = col;
     if (facing <= 1e-6) {
       if (!style.doubleSided || !style.doubleSided(f)) continue;
       nx = -nx;
       ny = -ny;
       nz = -nz;
+      if (style.backColor) base = style.backColor(f);
     }
     const pa = pr.project([P[a], P[a + 1], P[a + 2]]);
     const pb = pr.project([P[b], P[b + 1], P[b + 2]]);
     const pc = pr.project([P[c], P[c + 1], P[c + 2]]);
     const lam = Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
     const shade = style.flat ? 1 : amb + (1 - amb) * lam;
-    const fill = rgbCss(col, shade);
+    const fill = rgbCss(base, shade);
     const stroke = typeof style.stroke === 'function' ? style.stroke(f) : style.stroke ?? fill;
     const sw = typeof style.strokeWidth === 'function' ? style.strokeWidth(f) : style.strokeWidth ?? 0.6;
     const op = style.opacity ? style.opacity(f) : 1;

@@ -222,3 +222,42 @@ describe('reproducibility', () => {
     }
   });
 });
+
+describe('folding a part between built and flat', () => {
+  it('is the built shape at t = 1, a flat isometric sheet at t = 0, and rigid per facet in between', async () => {
+    const { foldedPart } = await import('../src/core/unfold');
+    const project = defaultProject('arbor', 4);
+    project.skin.detail = 90;
+    const model = buildModel(project);
+    const fab = buildFabrication(project, model);
+    const mesh = model.skin.mesh;
+    const part = fab.unf.parts.filter((p) => !p.base).sort((a, b) => b.faces.length - a.faces.length)[0];
+    expect(part.faces.length).toBeGreaterThan(4);
+    const d = (q: Float64Array, i: number, j: number) => Math.hypot(q[i * 3] - q[j * 3], q[i * 3 + 1] - q[j * 3 + 1], q[i * 3 + 2] - q[j * 3 + 2]);
+    // t = 1: nothing moves
+    const built = foldedPart(mesh, model.topo, part, 1);
+    part.faces.forEach((f, i) => {
+      for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) expect(built[i * 9 + k * 3 + c]).toBeCloseTo(mesh.pos[mesh.tri[f * 3 + k] * 3 + c], 9);
+    });
+    for (const t of [0.6, 0.3, 0]) {
+      const q = foldedPart(mesh, model.topo, part, t);
+      // every facet keeps its edge lengths
+      part.faces.forEach((_, i) => {
+        for (let k = 0; k < 3; k++) expect(d(q, i * 3 + k, i * 3 + ((k + 1) % 3))).toBeCloseTo(d(built, i * 3 + k, i * 3 + ((k + 1) % 3)), 9);
+      });
+    }
+    // t = 0: all corners in one plane, and every corner-to-corner distance matches the flat pattern
+    const flat = foldedPart(mesh, model.topo, part, 0);
+    const n = part.faces.length * 3;
+    const ux = flat[3] - flat[0], uy = flat[4] - flat[1], uz = flat[5] - flat[2];
+    const vx = flat[6] - flat[0], vy = flat[7] - flat[1], vz = flat[8] - flat[2];
+    const nrm = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const nl = Math.hypot(nrm[0], nrm[1], nrm[2]);
+    for (let i = 0; i < n; i++) expect(Math.abs((flat[i * 3] - flat[0]) * nrm[0] + (flat[i * 3 + 1] - flat[1]) * nrm[1] + (flat[i * 3 + 2] - flat[2]) * nrm[2]) / nl).toBeLessThan(1e-9);
+    for (let i = 0; i < n; i += 5)
+      for (let j = i + 1; j < n; j += 7) {
+        const p2 = Math.hypot(part.uv[i * 2] - part.uv[j * 2], part.uv[i * 2 + 1] - part.uv[j * 2 + 1]);
+        expect(d(flat, i, j) * 1000).toBeCloseTo(p2, 5);
+      }
+  });
+});
