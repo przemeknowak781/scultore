@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import { GENERATORS } from '../src/core/generators/index';
+import { buildFabrication, buildModel, defaultProject, runAnalysis } from '../src/core/pipeline';
+import { faceArea, faceNormal, foldAngle } from '../src/core/mesh';
+import { placePoint } from '../src/core/nest';
+import { sheetsDxf } from '../src/core/sheets';
+import { exportObj, exportStl } from '../src/core/exporters';
+import { buildDossier } from '../src/core/dossier';
+import type { Vec2 } from '../src/core/types';
+
+function segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
+  const o = (p: Vec2, q: Vec2, r: Vec2) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const d1 = o(a, b, c), d2 = o(a, b, d), d3 = o(c, d, a), d4 = o(c, d, b);
+  return d1 * d2 < -1e-9 && d3 * d4 < -1e-9;
+}
+function inside(p: Vec2, poly: Vec2[]): boolean {
+  let r = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) r = !r;
+  }
+  return r;
+}
+
+for (const gen of GENERATORS) {
+  describe(`pipeline: ${gen.type}`, () => {
+    for (const seed of [1, 7]) {
+      const project = defaultProject(gen.type, seed);
+      project.skin.detail = 90;
+      const model = buildModel(project);
+      const mesh = model.skin.mesh;
+      const fab = buildFabrication(project, model);
+
+      it(`seed ${seed}: skin is a watertight, outward-oriented 2-manifold near the facet budget`, () => {
+        expect(model.topo.bad).toBe(0);
+        expect(model.volume).toBeGreaterThan(0);
+        expect(model.topo.nF).toBeGreaterThan(20);
+        expect(model.topo.nF).toBeLessThanOrEqual(Math.max(project.skin.plates * 1.6, project.skin.plates + 200));
+        // Euler characteristic of a closed surface: V - E + F = 2 - 2g, even
+        expect(Math.abs(model.topo.nV - model.topo.nE + model.topo.nF) % 2).toBe(0);
+      });
+
+      it(`seed ${seed}: plates are weldable (no knife edges, no degenerate facets) and feet are flat`, () => {
+        let sharpest = 0;
+        for (let e = 0; e < model.topo.nE; e++) sharpest = Math.max(sharpest, Math.abs(foldAngle(mesh, model.topo, e)));
+        expect(sharpest).toBeLessThan(160);
+        let base = 0;
+        for (let f = 0; f < model.topo.nF; f++) {
+          expect(faceArea(mesh, f)).toBeGreaterThan(1e-7);
+          if (model.skin.faceBase[f]) {
+            base++;
+            expect(faceNormal(mesh, f)[2]).toBeLessThan(-0.999);
+          }
+        }
+        expect(base).toBeGreaterThan(0);
+        let zmin = Infinity;
+        for (let i = 2; i < mesh.pos.length; i += 3) zmin = Math.min(zmin, mesh.pos[i]);
+        expect(zmin).toBeCloseTo(0, 9);
+      });
+
+      it(`seed ${seed}: unfolding is an isometry that covers every facet exactly once`, () => {
+        const { unf } = fab;
+        const seen = new Uint8Array(model.topo.nF);
+        let area = 0;
+        for (const p of unf.parts) {
+          expect(p.faces.length).toBeLessThanOrEqual(project.fab.maxFaces);
+          p.faces.forEach((f, i) => {
+            seen[f]++;
+            for (let k = 0; k < 3; k++) {
+              const k2 = (k + 1) % 3;
+              const va = mesh.tri[f * 3 + k] * 3, vb = mesh.tri[f * 3 + k2] * 3;
+              const l3 = Math.hypot(mesh.pos[va] - mesh.pos[vb], mesh.pos[va + 1] - mesh.pos[vb + 1], mesh.pos[va + 2] - mesh.pos[vb + 2]) * 1000;
+              const l2 = Math.hypot(p.uv[i * 6 + k * 2] - p.uv[i * 6 + k2 * 2], p.uv[i * 6 + k * 2 + 1] - p.uv[i * 6 + k2 * 2 + 1]);
+              expect(Math.abs(l2 - l3)).toBeLessThan(1e-6 * Math.max(1, l3));
+            }
+          });
+          area += p.area;
+          // one closed outline made of exactly the part's seam edges
+          let boundary = 0;
+          for (const f of p.faces) for (let k = 0; k < 3; k++) if (unf.edgeSeam[model.topo.faceE[f * 3 + k]] >= 0) boundary++;
+          expect(p.outline.length).toBe(boundary);
+          // no bend sharper than the workshop limit
+          for (const fold of p.folds) expect(Math.abs(fold.angle)).toBeLessThanOrEqual(project.fab.maxFold + 1e-9);
+        }
+        expect(Array.from(seen).every((c) => c === 1)).toBe(true);
+        expect(area / 1e6).toBeCloseTo(model.area, 6);
+        // every seam is listed on exactly two outline edges
+        const count = new Int32Array(unf.seams.length);
+        for (const p of unf.parts) for (const s of p.outlineSeam) count[s]++;
+        expect(Array.from(count).every((c) => c === 2)).toBe(true);
+        expect(unf.seams.length + unf.stats.folds + unf.stats.flats).toBe(model.topo.nE);
+      });
+
+      it(`seed ${seed}: flat patterns do not overlap themselves`, () => {
+        for (const p of fab.unf.parts) {
+          const n = p.outline.length;
+          for (let i = 0; i < n; i++)
+            for (let j = i + 2; j < n; j++) {
+              if (i === 0 && j === n - 1) continue;
+              expect(segmentsCross(p.outline[i], p.outline[(i + 1) % n], p.outline[j], p.outline[(j + 1) % n])).toBe(false);
+            }
+        }
+      });
+
+      it(`seed ${seed}: nesting keeps every part on its sheet and apart from the others`, () => {
+        const { unf, nesting } = fab;
+        const m = project.fab.margin - 0.01;
+        for (const sh of nesting.sheets) {
+          expect(sh.oversize).toBeFalsy();
+          const polys = sh.parts.map((pi) => unf.parts[pi].outline.map((q) => placePoint(nesting.placed[pi], q)));
+          for (const poly of polys) for (const q of poly) {
+            expect(q[0]).toBeGreaterThanOrEqual(m);
+            expect(q[1]).toBeGreaterThanOrEqual(m);
+            expect(q[0]).toBeLessThanOrEqual(sh.w - m);
+            expect(q[1]).toBeLessThanOrEqual(sh.h - m);
+          }
+          for (let a = 0; a < polys.length; a++)
+            for (let b = a + 1; b < polys.length; b++) {
+              const A = polys[a], B = polys[b];
+              let hit = inside(A[0], B) || inside(B[0], A);
+              for (let i = 0; i < A.length && !hit; i++)
+                for (let j = 0; j < B.length && !hit; j++) hit = segmentsCross(A[i], A[(i + 1) % A.length], B[j], B[(j + 1) % B.length]);
+              expect(hit).toBe(false);
+            }
+        }
+      });
+
+      it(`seed ${seed}: the build sequence places every part once and always onto something`, () => {
+        const { plan, unf } = fab;
+        const placed = new Set<number>();
+        let loose = 0;
+        for (const st of plan.steps) {
+          for (const p of st.parts) {
+            expect(placed.has(p)).toBe(false);
+            if (placed.size && !unf.parts[p].base) {
+              const touches = unf.seams.some((s) => (s.parts[0] === p && placed.has(s.parts[1])) || (s.parts[1] === p && placed.has(s.parts[0])));
+              if (!touches) loose++;
+            }
+          }
+          st.parts.forEach((p) => placed.add(p));
+        }
+        expect(placed.size).toBe(unf.parts.length);
+        expect(plan.steps.reduce((s, st) => s + st.welds.length, 0)).toBe(unf.seams.length);
+        // only the first part of a limb standing on its own base plate may start loose
+        expect(loose).toBeLessThanOrEqual(project.skeleton.nodes.filter((n) => n.support).length);
+      });
+
+      it(`seed ${seed}: analysis runs and the exports are well formed`, () => {
+        const a = runAnalysis(project, model);
+        expect(a.ok).toBe(true);
+        expect(a.maxUtil).toBeGreaterThan(0);
+        expect(Number.isFinite(a.maxDisp)).toBe(true);
+        const dxf = sheetsDxf(fab.sheets);
+        expect(dxf.startsWith('0\nSECTION')).toBe(true);
+        expect(dxf.trimEnd().endsWith('EOF')).toBe(true);
+        expect((dxf.match(/\nPOLYLINE\n/g) ?? []).length).toBeGreaterThanOrEqual(fab.unf.parts.length);
+        expect(exportStl(mesh).byteLength).toBe(84 + model.topo.nF * 50);
+        expect(exportObj(mesh, fab.unf).split('\n').filter((l) => l.startsWith('f ')).length).toBe(model.topo.nF);
+        const html = buildDossier(project, model, fab, a);
+        expect(html.includes('Assembly sequence')).toBe(true);
+        expect(html.includes('NaN')).toBe(false);
+      });
+    }
+  });
+}
