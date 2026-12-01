@@ -12,6 +12,8 @@ import { buildDossier, stepSvg } from '../core/dossier';
 import { exportDxf3d, exportObj, exportPartsCsv, exportStl } from '../core/exporters';
 import { partLabel, partSvg, seamLabel, sheetSvg, sheetsDxf } from '../core/sheets';
 import { FINISH, partColor, rgbHex, utilColor } from '../core/colors';
+import { generateFlux } from '../core/generators/flux';
+import { makeProjector, viewDir } from '../core/render-svg';
 import { Engine } from './engine';
 import type { BuildResult } from './build';
 import { Viewport } from './viewport';
@@ -209,6 +211,24 @@ class App {
     }
   }
 
+  /** Replace the project with defaults plus overrides (used by presets, tests and captures). */
+  preset(o: { type?: string; seed?: number; params?: Record<string, number>; skin?: Partial<Project['skin']>; fab?: Partial<Project['fab']>; material?: Partial<Project['material']>; loads?: Partial<Project['loads']>; name?: string }): void {
+    const p = defaultProject(o.type ?? this.project.generator.type, o.seed ?? this.project.generator.seed);
+    Object.assign(p.generator.params, o.params ?? {});
+    Object.assign(p.skin, o.skin ?? {});
+    Object.assign(p.fab, o.fab ?? {});
+    Object.assign(p.material, o.material ?? {});
+    Object.assign(p.loads, o.loads ?? {});
+    if (o.name) p.name = o.name;
+    p.skeleton = generateSkeleton(p);
+    this.setProject(p);
+  }
+
+  /** Show the stage alone (documentation screenshots). */
+  capture(on: boolean, extra = ''): void {
+    document.body.className = on ? `capture ${extra}`.trim() : '';
+  }
+
   /** Resolves when the pipeline has caught up and the frame is painted (used by tests and captures). */
   whenIdle(): Promise<void> {
     return new Promise((res) => {
@@ -335,7 +355,7 @@ class App {
     let h = '';
     if (this.mode === 'structure' && this.analysis?.ok) {
       const stops = [0, 0.25, 0.5, 0.75, 1].map((v) => rgbHex(utilColor(v))).join(',');
-      const top = this.analysis.maxUtil * 100;
+      const top = (this.vp.view.utilTop > 0 ? this.vp.view.utilTop : this.analysis.maxUtil) * 100;
       h = `<div class="box"><h4>Utilisation of the steel</h4><div class="bar" style="background:linear-gradient(90deg,${stops})"></div><div class="ticks"><span>0</span><span>${f0(top / 2)}%</span><span>${f0(top)}%</span></div>${this.deform > 0 ? `<div class="item">deformation shown ×${f0(this.deform)}</div>` : ''}</div>`;
     } else if (this.mode === 'fabricate' && this.fab) {
       h = `<div class="box"><h4>One colour = one part</h4><div class="item"><i style="background:#0c0d0f;height:3px"></i>weld seam</div><div class="item"><i style="background:#6b7480;height:1px"></i>bend line</div></div>`;
@@ -643,6 +663,12 @@ class App {
         this.rebuild(false);
       }),
     );
+    s.append(
+      check(`Weld-prep setback for ${this.project.material.thickness} mm plate`, !!F.setback, (v) => {
+        F.setback = v;
+        this.rebuild(false);
+      }),
+    );
     s.append(title('Maquette'));
     const scales = [1, 0.2, 0.1, 0.05, 0.04, 0.02];
     s.append(
@@ -653,7 +679,7 @@ class App {
         if (sc < 1 && was === 1) {
           Object.assign(F, { sheetW: 297, sheetH: 420, margin: 6, gap: 3, labelSize: 2.6, tabs: true, markSide: 'inside', maxPart: 400 });
         } else if (sc === 1 && was < 1) {
-          Object.assign(F, { sheetW: 1500, sheetH: 3000, margin: 10, gap: 8, labelSize: 14, tabs: false, maxPart: 2400 });
+          Object.assign(F, { sheetW: 1500, sheetH: 3000, margin: 10, gap: 8, labelSize: 14, tabs: false, maxPart: 1500 });
         }
         this.rebuild(false);
         this.renderSidebar();
@@ -854,7 +880,7 @@ class App {
       const grid = el('div', { class: 'sheet-grid' + (this.sheetZoom >= 0 ? ' big' : '') });
       f.sheets.forEach((sh, i) => {
         if (this.sheetZoom >= 0 && this.sheetZoom !== i) return;
-        const card = el('div', { class: 'sheet-card', html: sheetSvg(sh, { width: this.sheetZoom >= 0 ? 1100 : 420, fill: (p) => rgbHex(partColor(p, 0.5, p === this.highlightPart ? 0.62 : 0.84)), highlight: this.highlightPart }) });
+        const card = el('div', { class: 'sheet-card', html: sheetSvg(sh, { width: this.sheetZoom >= 0 ? 1100 : 420, fill: (p) => (p === this.highlightPart ? '#ff9a66' : rgbHex(partColor(p, 0.5, 0.84))), highlight: this.highlightPart }) });
         card.addEventListener('click', (ev) => {
           const part = (ev.target as Element).getAttribute?.('data-part');
           if (part) {
@@ -1136,3 +1162,5 @@ class App {
 
 const app = new App();
 (window as unknown as { scultore: App }).scultore = app;
+// handles for scripted captures and tests
+(window as unknown as { scultoreApi: unknown }).scultoreApi = { sheetSvg, partSvg, stepSvg, partColor, rgbHex, partLabel, summarise, exportObj, exportStl, exportDxf3d, sheetsDxf, exportGlb, generateFlux, makeProjector, viewDir };

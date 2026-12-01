@@ -35,6 +35,8 @@ export interface SheetDrawing {
 export interface DrawOptions {
   labelSize: number;
   tabs: boolean;
+  /** Plate thickness in drawing millimetres; when given, convex seams are set back for the weld. */
+  setback?: number;
   /** Fold angles below this are not worth a bend line label. */
   flatAngle?: number;
   name?: string;
@@ -89,8 +91,8 @@ export function drawSheets(unf: Unfolding, nesting: Nesting, o: DrawOptions): Sh
     const d = out[pl.sheet];
     const tp = (p: Vec2) => placePoint(pl, p);
     const rotDeg = (pl.rot * 180) / Math.PI;
-    const outline = part.outline.map(tp);
-    d.polys.push({ pts: outline, closed: true, layer: 'CUT', part: part.id });
+    const cut = o.setback && o.setback > 0 && !part.base ? setbackOutline(part, unf, o.setback) : part.outline;
+    d.polys.push({ pts: cut.map(tp), closed: true, layer: 'CUT', part: part.id });
 
     // part number
     const spot = labelSpot(part);
@@ -170,6 +172,57 @@ export function drawSheets(unf: Unfolding, nesting: Nesting, o: DrawOptions): Sh
   return out;
 }
 
+/**
+ * Weld preparation. The mesh is the outer face of the steel, so at a convex seam two plates of
+ * thickness t would run into each other on the inside. Trimming each by t * tan(fold / 2) lets
+ * their inner corners meet and leaves an open V on the outside for the weld. Concave seams and
+ * bends need nothing. Falls back to the theoretical outline if a corner would move too far.
+ */
+export function setbackOutline(part: Part, unf: Unfolding, t: number): Vec2[] {
+  const n = part.outline.length;
+  const off = new Float64Array(n);
+  let any = false;
+  for (let i = 0; i < n; i++) {
+    const ang = unf.seams[part.outlineSeam[i]].angle;
+    if (ang > 1) {
+      off[i] = Math.min(2 * t, t * Math.tan(((Math.min(ang, 150) * Math.PI) / 180) / 2));
+      any = true;
+    }
+  }
+  if (!any) return part.outline;
+  const out: Vec2[] = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = part.outline[(i + n - 1) % n];
+    const p1 = part.outline[i];
+    const p2 = part.outline[(i + 1) % n];
+    // inward normals of the edge arriving at p1 and the edge leaving it (outline is counter-clockwise)
+    const l1 = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
+    const l2 = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) || 1;
+    const n1: Vec2 = [-(p1[1] - p0[1]) / l1, (p1[0] - p0[0]) / l1];
+    const n2: Vec2 = [-(p2[1] - p1[1]) / l2, (p2[0] - p1[0]) / l2];
+    const d1 = off[(i + n - 1) % n];
+    const d2 = off[i];
+    // solve q . n1 = p1 . n1 + d1, q . n2 = p1 . n2 + d2
+    const det = n1[0] * n2[1] - n1[1] * n2[0];
+    let q: Vec2;
+    if (Math.abs(det) < 0.05) {
+      // nearly straight corner: the two trimmed edges do not meet, so step from one to the other
+      if (Math.abs(d1 - d2) > 1e-9) {
+        out.push([p1[0] + n1[0] * d1, p1[1] + n1[1] * d1], [p1[0] + n2[0] * d2, p1[1] + n2[1] * d2]);
+        continue;
+      }
+      q = [p1[0] + n1[0] * d1, p1[1] + n1[1] * d1];
+    } else {
+      const c1 = d1;
+      const c2 = d2;
+      q = [p1[0] + (c1 * n2[1] - c2 * n1[1]) / det, p1[1] + (n1[0] * c2 - n2[0] * c1) / det];
+    }
+    if (Math.hypot(q[0] - p1[0], q[1] - p1[1]) > 0.35 * Math.min(l1, l2)) return part.outline;
+    out.push(q);
+  }
+  return out;
+}
+
 function firstOccurrence(part: Part, seam: number): number {
   return part.outlineSeam.indexOf(seam);
 }
@@ -193,6 +246,8 @@ export interface SheetSvgOptions {
   /** Highlight a part. */
   highlight?: number;
   showTitle?: boolean;
+  /** Draw etched labels (off for small thumbnails). */
+  labels?: boolean;
 }
 
 const f2 = (v: number) => (Math.round(v * 100) / 100).toString();
@@ -217,7 +272,7 @@ export function sheetSvg(d: SheetDrawing, o: SheetSvgOptions = {}): string {
       s += `<polygon points="${pts}" fill="${fill}" stroke="${hi ? '#ff5a1f' : st.stroke}" stroke-width="${f2((hi ? 2.6 : st.width) * k)}" stroke-linejoin="round" data-part="${p.part ?? ''}"/>`;
     } else s += `<polyline points="${pts}" fill="none" stroke="${st.stroke}" stroke-width="${f2(st.width * k)}"${dash} stroke-linecap="round"/>`;
   }
-  for (const t of d.texts) {
+  for (const t of o.labels === false ? [] : d.texts) {
     const col = t.kind === 'part' ? '#0b3d2a' : t.kind === 'fold' ? '#5b6672' : LAYER_STYLE.ETCH.stroke;
     const size = t.h * 1.35;
     s += `<text x="${f2(t.x)}" y="${f2(y(t.y))}" font-size="${f2(size)}" fill="${col}" text-anchor="middle" dominant-baseline="central" font-weight="${t.kind === 'part' ? 700 : 500}"${t.rot ? ` transform="rotate(${f2(-t.rot)} ${f2(t.x)} ${f2(y(t.y))})"` : ''}>${escapeXml(t.text)}</text>`;

@@ -26,6 +26,8 @@ export interface ViewState {
   selected: number | null;
   /** Wind arrows. */
   showWind: boolean;
+  /** Utilisation shown as the top of the colour scale (0 = the governing value). */
+  utilTop: number;
 }
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -70,7 +72,7 @@ export class Viewport {
   private dragging = false;
   private clock = performance.now();
 
-  view: ViewState = { colorMode: 'steel', showEdges: true, showFigure: true, showSkeleton: false, xray: false, deform: 0, animate: false, step: 0, highlightPart: -1, selected: null, showWind: false };
+  view: ViewState = { colorMode: 'steel', showEdges: true, showFigure: true, showSkeleton: false, xray: false, deform: 0, animate: false, step: 0, highlightPart: -1, selected: null, showWind: false, utilTop: 0 };
 
   onNodePick: (id: number | null) => void = () => {};
   onNodeMove: (id: number, p: Vec3, done: boolean) => void = () => {};
@@ -448,16 +450,39 @@ export class Viewport {
     this.fitEl = elevation;
     this.fitZoom = zoom;
     const b = this.model.bounds;
-    const c = new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
-    const r = Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) / 2;
-    const fov = (this.camera.fov * Math.PI) / 180;
-    const fit = Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * this.camera.aspect));
-    const d = ((r / Math.sin(fit / 2)) * 1.02) / zoom;
-    const a = (azimuth * Math.PI) / 180;
+    const min = new THREE.Vector3(b.min[0], b.min[1], 0);
+    const max = new THREE.Vector3(b.max[0], b.max[1], b.max[2]);
+    if (this.view.showFigure) {
+      // keep the scale figure in the picture
+      min.x = Math.min(min.x, this.figure.position.x - 0.3);
+      min.y = Math.min(min.y, this.figure.position.y - 0.3);
+      max.z = Math.max(max.z, 1.8);
+    }
+    const c = min.clone().add(max).multiplyScalar(0.5);
+    const a = (azimuth * Math.PI) / 180 - Math.PI / 2;
     const e = (elevation * Math.PI) / 180;
-    this.camera.position.set(c.x + Math.cos(e) * Math.cos(-Math.PI / 2 + a) * d, c.y + Math.cos(e) * Math.sin(-Math.PI / 2 + a) * d, c.z + Math.sin(e) * d);
+    const dir = new THREE.Vector3(Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)); // towards the camera
+    const right = new THREE.Vector3(0, 0, 1).cross(dir).normalize();
+    const up = dir.clone().cross(right);
+    const tv = Math.tan((this.camera.fov * Math.PI) / 360);
+    const th = tv * this.camera.aspect;
+    // smallest distance at which all eight corners of the box are inside the frustum
+    let d = 0.5;
+    const p = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) {
+      p.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).sub(c);
+      const z = p.dot(dir);
+      d = Math.max(d, z + Math.abs(p.dot(right)) / th, z + Math.abs(p.dot(up)) / tv);
+    }
+    d = (d * 1.1) / zoom;
+    this.camera.position.copy(c).addScaledVector(dir, d);
     this.controls.target.copy(c);
     this.controls.update();
+    this.dirty = true;
+  }
+
+  setGrid(on: boolean): void {
+    this.grid.visible = on;
     this.dirty = true;
   }
 
@@ -492,7 +517,7 @@ export class Viewport {
     }
     const built: number[] = [];
     const ghost: number[] = [];
-    const top = a ? Math.max(a.maxUtil, 1e-6) : 1;
+    const top = v.utilTop > 0 ? v.utilTop : a ? Math.max(a.maxUtil, 1e-6) : 1;
     const c = new THREE.Color();
     for (let f = 0; f < nF; f++) {
       let show = true;

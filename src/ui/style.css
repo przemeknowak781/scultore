@@ -150,3 +150,9 @@ iframe.dossier { width: 100%; height: 100%; border: 0; background: #c9ced4; bord
 .player button { width: 34px; height: 30px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--panel-2); cursor: pointer; }
 .player button:hover { border-color: var(--accent); }
 .toast { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); background: #16191d; border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 14px; font-size: 12.5px; box-shadow: 0 8px 30px rgba(0,0,0,.4); z-index: 50; }
+
+/* ---- capture mode: the stage alone, for documentation screenshots ------------------------------------ */
+body.capture #topbar, body.capture #sidebar, body.capture #dock, body.capture #hud, body.capture #hint, body.capture #busy, body.capture #legend { display: none !important; }
+body.capture #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+body.capture.with-legend #legend { display: block !important; }
+body.capture.light #stage { background: radial-gradient(120% 90% at 50% 10%, #ffffff 0%, #eef0f2 55%, #d9dde2 100%); }

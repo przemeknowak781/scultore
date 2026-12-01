@@ -31,6 +31,19 @@ export class RNG {
     const v = this.next();
     return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
   }
+  /**
+   * Fisher-Yates shuffle. Never shuffle with `sort(() => random)`: the comparisons a sort makes
+   * are engine- and JIT-tier-specific, so the same seed could give different sculptures.
+   */
+  shuffle<T>(items: T[]): T[] {
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = Math.floor(this.next() * (i + 1));
+      const t = items[i];
+      items[i] = items[j];
+      items[j] = t;
+    }
+    return items;
+  }
   unit(): Vec3 {
     const z = this.range(-1, 1);
     const a = this.range(0, Math.PI * 2);

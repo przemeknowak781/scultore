@@ -135,7 +135,7 @@ export function generateArbor(p: ArborParams, seed: number): Skeleton {
   // --- fusion: tips grow into neighbouring limbs (closed loops) -------------------------------
   const used = new Set<number>();
   const fused = new Set<number>();
-  const order = tips.map((_, i) => i).sort(() => rng.next() - 0.5);
+  const order = rng.shuffle(tips.map((_, i) => i));
   for (const ti of order) {
     const tip = tips[ti];
     if (!rng.chance(p.fusion)) continue;

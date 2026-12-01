@@ -27,7 +27,14 @@ export interface FluxParams {
  * members that carry little wither away, the ones on a load path thicken. What survives is the
  * sculpture - a branching skeleton whose layout and thicknesses were drawn by the forces.
  */
-export function generateFlux(p: FluxParams, seed: number): Skeleton {
+export interface FluxStage {
+  label: string;
+  members: { a: Vec3; b: Vec3; r: number }[];
+  feet: Vec3[];
+  crowns: Vec3[];
+}
+
+export function generateFlux(p: FluxParams, seed: number, trace?: FluxStage[]): Skeleton {
   const rng = new RNG(seed);
   const H = p.height;
   const W = p.width;
@@ -157,7 +164,18 @@ export function generateFlux(p: FluxParams, seed: number): Skeleton {
       for (const w of adj[v]) if (!seen[w]) stack.push(w);
     }
     for (let i = 0; i < n; i++) if (kind[i] === 2 && !seen[i]) return false;
+    // every foot stays part of the structure: a sculpture on one leg is not what was asked for
+    for (let i = 0; i < n; i++) if (kind[i] === 1 && adj[i].length === 0) return false;
     return true;
+  };
+  const snapshot = (label: string) => {
+    if (!trace) return;
+    trace.push({
+      label,
+      members: members.filter((_, e) => alive[e]).map((m) => ({ a: pts[m.a], b: pts[m.b], r: m.r })),
+      feet: pts.filter((_, i) => kind[i] === 1),
+      crowns: pts.filter((_, i) => kind[i] === 2),
+    });
   };
   /** Drop stubs that end in mid-air and anything no longer attached to a foot. */
   const tidy = () => {
@@ -235,9 +253,17 @@ export function generateFlux(p: FluxParams, seed: number): Skeleton {
   // evolutionary thinning: analyse, resize, retire the members that carry least, repeat
   const keep = Math.min(1, Math.max(0, p.keep));
   const targetCount = Math.round((nS + nC) * 1.3 + 2 + keep * keep * members.length * 0.4);
+  snapshot('ground structure');
   for (let it = 0; it < 4; it++) analyseAndResize();
+  snapshot('sized by stress');
+  const half = Math.round((members.length + targetCount) / 2.6);
+  let halfDone = false;
   for (let it = 0; it < 90 && aliveCount > targetCount; it++) {
     if (!analyseAndResize()) break;
+    if (!halfDone && aliveCount <= half) {
+      halfDone = true;
+      snapshot('thinning');
+    }
     const order = members.map((_, e) => e).filter((e) => alive[e]).sort((x, y) => members[x].r - members[y].r);
     let budget = Math.max(1, Math.round(aliveCount * 0.07));
     for (const e of order) {
@@ -250,6 +276,7 @@ export function generateFlux(p: FluxParams, seed: number): Skeleton {
     tidy();
   }
   for (let it = 0; it < 5; it++) analyseAndResize();
+  snapshot('load paths');
   const rSlender = p.radius * Math.max(0.12, p.slender);
 
   // skeleton: joints take the heaviest member that meets them; each member keeps its own waist

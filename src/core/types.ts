@@ -76,6 +76,11 @@ export interface FabParams {
   tabs: boolean;
   /** Side of the plate the etched labels are on. */
   markSide: 'inside' | 'outside';
+  /**
+   * Trim convex seam edges by t * tan(fold / 2) so the inner corners of the two plates meet and an
+   * open V-groove is left on the outside for the weld (the mesh is the outer face of the steel).
+   */
+  setback?: boolean;
   labelSize: number; // mm text height
 }
 

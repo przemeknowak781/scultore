@@ -163,3 +163,62 @@ for (const gen of GENERATORS) {
     }
   });
 }
+
+describe('weld-prep setback', () => {
+  it('trims only convex seams, by t * tan(fold / 2), and never grows a part', async () => {
+    const { setbackOutline } = await import('../src/core/sheets');
+    const project = defaultProject('arbor', 4);
+    project.skin.detail = 90;
+    const model = buildModel(project);
+    const fab = buildFabrication(project, model);
+    const area = (poly: Vec2[]) => Math.abs(poly.reduce((s, p, i) => s + p[0] * poly[(i + 1) % poly.length][1] - poly[(i + 1) % poly.length][0] * p[1], 0)) / 2;
+    const distToBoundary = (p: Vec2, poly: Vec2[]) => {
+      let best = Infinity;
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length];
+        const l2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2;
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l2));
+        best = Math.min(best, Math.hypot(p[0] - a[0] - t * (b[0] - a[0]), p[1] - a[1] - t * (b[1] - a[1])));
+      }
+      return best;
+    };
+    let trimmed = 0;
+    for (const part of fab.unf.parts) {
+      const cut = setbackOutline(part, fab.unf, 3);
+      const a0 = area(part.outline);
+      const a1 = area(cut);
+      expect(a1).toBeLessThanOrEqual(a0 + 1e-6);
+      if (a1 < a0 - 1e-6) trimmed++;
+      // the trimmed outline never leaves the theoretical one
+      for (const q of cut) expect(inside(q, part.outline) || distToBoundary(q, part.outline) < 1e-6).toBe(true);
+      // a part without convex seams is left exactly as it was
+      if (part.outlineSeam.every((sm) => fab.unf.seams[sm].angle <= 1)) expect(cut).toBe(part.outline);
+    }
+    expect(trimmed).toBeGreaterThan(fab.unf.parts.length / 2);
+  });
+});
+
+describe('reproducibility', () => {
+  it('the same seed always gives the same skeleton, whatever ran before', async () => {
+    const { generateSkeleton } = await import('../src/core/pipeline');
+    const sig = (type: string, seed: number) => JSON.stringify(generateSkeleton(defaultProject(type, seed)));
+    for (const gen of GENERATORS) {
+      const first = sig(gen.type, 4);
+      for (let i = 0; i < 40; i++) {
+        for (const other of GENERATORS) sig(other.type, 100 + i);
+        expect(sig(gen.type, 4)).toBe(first);
+      }
+    }
+  });
+
+  it('no generator shuffles with a random sort comparator', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const dir = path.resolve(__dirname, '../src/core');
+    const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+    for (const f of walk(dir)) {
+      const src = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      expect(/sort\(\s*\(\s*\)\s*=>/.test(src), f).toBe(false);
+    }
+  });
+});

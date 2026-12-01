@@ -54,7 +54,7 @@ export function defaultProject(type = 'arbor', seed = 4): Project {
     skeleton: { nodes: [], edges: [] },
     skin: { blend: 0.5, plates: 360, regularity: 0.3, noise: 0.12, noiseScale: 0.6, detail: 110 },
     material: { thickness: 3, grade: 'Corten', finish: 'corten', color: '#e2492e' },
-    fab: { sheetW: 1500, sheetH: 3000, margin: 10, gap: 8, maxFaces: 12, maxFold: 95, maxPart: 2400, scale: 1, tabs: false, markSide: 'inside', labelSize: 14 },
+    fab: { sheetW: 1500, sheetH: 3000, margin: 10, gap: 8, maxFaces: 12, maxFold: 95, maxPart: 1500, scale: 1, tabs: false, markSide: 'inside', labelSize: 14, setback: true },
     loads: { ...DEFAULT_LOADS },
   };
   p.skeleton = generateSkeleton(p);
@@ -106,7 +106,7 @@ export function buildFabrication(project: Project, model: Model): Fabrication {
     base: model.skin.faceBase,
   });
   const nesting = nest(unf.parts, { sheetW: f.sheetW, sheetH: f.sheetH, margin: f.margin + tabDepth, gap: f.gap + 2 * tabDepth });
-  const sheets = drawSheets(unf, nesting, { labelSize: f.labelSize, tabs: f.tabs, name: project.name });
+  const sheets = drawSheets(unf, nesting, { labelSize: f.labelSize, tabs: f.tabs, name: project.name, setback: f.setback && f.scale === 1 && !f.tabs ? project.material.thickness : 0 });
   const perStep = Math.max(1, Math.ceil(unf.parts.length / 120));
   const plan = planAssembly(model.skin.mesh, unf, project.skeleton, model.skin.chains, model.skin.faceChain, perStep);
   return { unf, nesting, sheets, plan };
