@@ -10,7 +10,9 @@
     "preview": "vite preview --port 4173",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "boards": "node scripts/boards.cjs"
+    "generate": "tsx scripts/generate.ts",
+    "boards": "node scripts/boards.cjs capture && node scripts/boards.cjs compose",
+    "check:exports": "node scripts/check-exports.cjs"
   },
   "dependencies": {
     "fflate": "^0.8.3",

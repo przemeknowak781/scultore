@@ -18,7 +18,7 @@ import { Engine } from './engine';
 import type { BuildResult } from './build';
 import { Viewport } from './viewport';
 import { exportGlb } from './glb';
-import { bigstats, button, check, download, el, kv, segmented, select, slider, title, toast } from './widgets';
+import { bigstats, button, check, download, el, isHosted, kv, printHtml, segmented, select, slider, title, toast } from './widgets';
 
 type Mode = 'form' | 'edit' | 'structure' | 'fabricate' | 'assemble' | 'export';
 const MODES: { id: Mode; label: string }[] = [
@@ -763,7 +763,7 @@ class App {
       }),
       button('STL', () => {
         const d = need();
-        if (d) download(`${base()}.stl`, exportStl(d.model.skin.mesh) as unknown as BlobPart);
+        if (d) download(`${base()}.stl`, exportStl(d.model.skin.mesh));
       }),
       button('GLB', async () => {
         const d = need();
@@ -787,7 +787,7 @@ class App {
         if (!d) return;
         const files: Record<string, Uint8Array> = {};
         d.fab.sheets.forEach((sh, i) => (files[`sheet-${String(i + 1).padStart(2, '0')}.svg`] = strToU8(sheetSvg(sh, { width: 1500 }))));
-        download(`${base()}-sheets-svg.zip`, zipSync(files) as unknown as BlobPart, 'application/zip');
+        download(`${base()}-sheets-svg.zip`, zipSync(files), 'application/zip');
       }),
       button('Parts CSV', () => {
         const d = need();
@@ -798,9 +798,13 @@ class App {
     s.append(title('Documentation'));
     const d = el('div', { class: 'btns' });
     d.append(
-      button('Print / PDF', () => {
-        const frame = this.dock.querySelector<HTMLIFrameElement>('iframe.dossier');
-        frame?.contentWindow?.print();
+      button(isHosted() ? 'Save dossier' : 'Print / PDF', () => {
+        if (!need()) return;
+        // a sandboxed viewer cannot open the print dialog: hand over the file instead
+        if (!printHtml(this.dossier())) {
+          download(`${base()}-dossier.html`, this.dossier(), 'text/html');
+          toast('Open the saved dossier and print it to PDF (A3 landscape).');
+        }
       }, 'primary'),
       button('Dossier HTML', () => {
         if (need()) download(`${base()}-dossier.html`, this.dossier(), 'text/html');
@@ -846,7 +850,7 @@ class App {
         files[`${base()}-parts.csv`] = strToU8(exportPartsCsv(x.fab.unf, this.project.material.thickness, STEEL[this.project.material.grade].rho));
         files[`${base()}-dossier.html`] = strToU8(this.dossier());
         files[`${base()}.scultore.json`] = strToU8(JSON.stringify(this.project, null, 1));
-        download(`${base()}.zip`, zipSync(files) as unknown as BlobPart, 'application/zip');
+        download(`${base()}.zip`, zipSync(files), 'application/zip');
       }, 'primary'),
     );
   }
@@ -915,12 +919,17 @@ class App {
       body.append(list);
     } else {
       head.append(el('h3', {}, 'Fabrication dossier — A3 landscape'));
-      const frame = el('iframe', { class: 'dossier', title: 'Fabrication dossier' });
-      // scale the A3 pages to the width of the dock
+      // The dossier is a complete HTML document; show it inside a shadow root (no frame needed, so
+      // it also works in sandboxed viewers), scaled to the width of the dock.
       const zoom = Math.max(0.3, Math.min(1, (Math.min(window.innerWidth * 0.56, 980) - 30) / 1650));
-      frame.srcdoc = this.dossier().replace('</head>', `<style>@media screen{html{zoom:${zoom.toFixed(3)}}}</style></head>`);
+      const doc = this.dossier();
+      const css = (/<style>([\s\S]*?)<\/style>/.exec(doc)?.[1] ?? '').replace(/(^|\})\s*html\s*\{/g, '$1:host{').replace(/(^|\})\s*body\s*\{/g, '$1.dossier-body{');
+      const pages = /<body>([\s\S]*)<\/body>/.exec(doc)?.[1] ?? '';
+      const holder = el('div', { class: 'dossier' });
+      holder.attachShadow({ mode: 'open' }).innerHTML = `<style>${css}:host{display:block;zoom:${zoom.toFixed(3)}}</style><div class="dossier-body">${pages}</div>`;
       body.style.padding = '0';
-      body.append(frame);
+      body.style.background = '#c9ced4';
+      body.append(holder);
     }
     d.replaceChildren(head, body);
   }

@@ -205,13 +205,13 @@ function buildBoards(d) {
     d.b13.steps.forEach((s, i) => {
       g += `<div class="tile"><img src="img/${s.file}" alt="" style="flex:none;height:400px;object-fit:cover"><span class="tag${i === d.b13.steps.length - 1 ? ' hot' : ''}">step ${s.step}</span><div class="pattern">${s.pattern}</div><div class="cap" style="padding:12px 16px 14px"><span class="lbl"><b>${s.parts.join(' ')}</b> · limb ${s.group}<br>${s.bends ? `${s.bends} bend${s.bends > 1 ? 's' : ''}, ` : ''}${s.welds} seam${s.welds === 1 ? '' : 's'} to weld</span></div></div>`;
     });
-    B.push(board(13, 'A build sequence, not just parts', `${d.b13.total} steps, limb by limb from the base plates up. Each part (orange) lands on steel already welded — with its flat pattern beside it.`, g));
+    B.push(board(13, 'A build sequence, not just parts', `${d.b13.total} steps, limb by limb from the base plates up. Every part (orange) lands on steel already welded, flat pattern beside it.`, g));
   }
 
   // 14 ------------------------------------------------------------------------------------------------
   {
     const g = `<div class="pages">${d.b14.shown.map((p) => `<div>${img(p.file)}</div>`).join('')}</div>`;
-    B.push(board(14, 'The dossier writes itself', `${d.b14.pages} A3 pages in one click: dimensioned elevations, setting-out with anchor forces, part map, cut sheets, schedules, assembly steps.`, g));
+    B.push(board(14, 'The dossier writes itself', `${d.b14.pages} A3 pages in one click: elevations, setting-out with anchor forces, part map, cut sheets, schedules, build steps.`, g));
   }
 
   // 15 ------------------------------------------------------------------------------------------------
