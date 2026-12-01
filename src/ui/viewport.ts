@@ -148,7 +148,7 @@ export class Viewport {
     this.scene.add(this.figure);
 
     this.gizmo = new TransformControls(this.camera, this.renderer.domElement);
-    this.gizmo.setSize(0.75);
+    this.gizmo.setSize(window.matchMedia?.('(pointer: coarse)').matches ? 1.15 : 0.75);
     this.gizmo.addEventListener('dragging-changed', (ev) => {
       const on = (ev as unknown as { value: boolean }).value;
       this.controls.enabled = !on;
@@ -627,14 +627,28 @@ export class Viewport {
     dom.addEventListener('pointerdown', (ev) => {
       down = { x: ev.clientX, y: ev.clientY, t: performance.now() };
     });
+    // fingers are less precise than a mouse and get their own double-tap (not every browser sends dblclick)
+    let lastTap: { x: number; y: number; t: number } | null = null;
+    let doubleTapAt = -1e9;
     dom.addEventListener('pointerup', (ev) => {
       if (!down) return;
-      const still = Math.hypot(ev.clientX - down.x, ev.clientY - down.y) < 5;
+      const touch = ev.pointerType === 'touch' || ev.pointerType === 'pen';
+      const still = Math.hypot(ev.clientX - down.x, ev.clientY - down.y) < (touch ? 12 : 5);
       down = null;
       if (!still || this.dragging) return;
-      this.pick(ev.clientX, ev.clientY, false);
+      const now = performance.now();
+      if (touch && lastTap && now - lastTap.t < 380 && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < 32) {
+        lastTap = null;
+        doubleTapAt = now;
+        this.pick(ev.clientX, ev.clientY, true);
+        return;
+      }
+      lastTap = touch ? { x: ev.clientX, y: ev.clientY, t: now } : null;
+      this.pick(ev.clientX, ev.clientY, false, touch ? 30 : 16);
     });
-    dom.addEventListener('dblclick', (ev) => this.pick(ev.clientX, ev.clientY, true));
+    dom.addEventListener('dblclick', (ev) => {
+      if (performance.now() - doubleTapAt > 700) this.pick(ev.clientX, ev.clientY, true);
+    });
   }
 
   /** Screen position (CSS pixels, relative to the viewport) of a world point. */
@@ -644,13 +658,13 @@ export class Viewport {
     return [(v.x * 0.5 + 0.5) * r.width, (-v.y * 0.5 + 0.5) * r.height];
   }
 
-  private pick(cx: number, cy: number, double: boolean): void {
+  private pick(cx: number, cy: number, double: boolean, reach = 16): void {
     const r = this.renderer.domElement.getBoundingClientRect();
     const x = cx - r.left;
     const y = cy - r.top;
     if (this.view.showSkeleton && !double) {
       let best: number | null = null;
-      let bd = 16;
+      let bd = reach;
       for (const [id, m] of this.nodeMeshes) {
         const s = this.project2d([m.position.x, m.position.y, m.position.z]);
         const d = Math.hypot(s[0] - x, s[1] - y);

@@ -267,6 +267,35 @@ class App {
     toggle('btn-edges', 'showEdges');
     this.syncHistoryButtons();
     window.addEventListener('keydown', (ev) => this.onKey(ev));
+
+    // compact layouts (phones): the dock shares the model's place, and the controls can be folded away
+    document.getElementById('btn-dock')!.addEventListener('click', () => {
+      this.dockFront = !this.dockFront;
+      this.syncCompact();
+    });
+    document.getElementById('btn-panel')!.addEventListener('click', () => {
+      document.body.classList.toggle('panel-off');
+      this.syncCompact();
+    });
+    let resizeTimer = 0;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        if (this.mode === 'export') this.renderDock();
+      }, 200);
+    });
+  }
+
+  /** On small screens the sheets, the build steps and the dossier are shown in place of the model. */
+  private dockFront = false;
+
+  private syncCompact(): void {
+    const open = this.dock.classList.contains('open');
+    document.body.classList.toggle('has-dock', open);
+    document.body.classList.toggle('dock-front', open && this.dockFront);
+    const what = this.mode === 'fabricate' ? 'Sheets' : this.mode === 'assemble' ? 'Part' : 'Dossier';
+    document.getElementById('btn-dock')!.textContent = this.dockFront ? '3D model' : what;
+    document.getElementById('btn-panel')!.textContent = document.body.classList.contains('panel-off') ? 'Controls' : 'Full view';
   }
 
   private onKey(ev: KeyboardEvent): void {
@@ -308,18 +337,31 @@ class App {
     this.playTimer = 0;
     document.querySelectorAll<HTMLButtonElement>('#modes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
     if (mode !== 'edit') this.selected = null;
+    this.dockFront = mode === 'fabricate' || mode === 'export';
+    document.body.dataset.mode = mode;
+    document.querySelector<HTMLElement>('#modes button.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     this.renderSidebar();
     this.applyView();
     this.updateLegend();
     this.renderDock();
-    const hints: Record<Mode, string> = {
-      form: '',
-      edit: 'Click a joint, drag the arrows to move it · <kbd>B</kbd> grow a branch · <kbd>C</kbd> connect to another joint · <kbd>Del</kbd> remove · double-click the surface to insert a joint',
-      structure: '',
-      fabricate: 'Click a part in the model or on a sheet to find its twin',
-      assemble: '<kbd>←</kbd> <kbd>→</kbd> step through the build',
-      export: '',
-    };
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    const hints: Record<Mode, string> = touch
+      ? {
+          form: '',
+          edit: 'Tap a joint, drag the arrows to move it · double-tap the surface to insert a joint',
+          structure: '',
+          fabricate: 'Tap a part in the model or on a sheet to find its twin',
+          assemble: '',
+          export: '',
+        }
+      : {
+          form: '',
+          edit: 'Click a joint, drag the arrows to move it · <kbd>B</kbd> grow a branch · <kbd>C</kbd> connect to another joint · <kbd>Del</kbd> remove · double-click the surface to insert a joint',
+          structure: '',
+          fabricate: 'Click a part in the model or on a sheet to find its twin',
+          assemble: '<kbd>←</kbd> <kbd>→</kbd> step through the build',
+          export: '',
+        };
     this.hint.innerHTML = hints[mode];
   }
 
@@ -872,6 +914,7 @@ class App {
     const open = (m === 'fabricate' || m === 'assemble' || m === 'export') && !!this.fab;
     d.classList.toggle('open', open);
     d.classList.toggle('wide', open && m === 'export');
+    this.syncCompact();
     if (!open || !this.fab || !this.model) {
       d.replaceChildren();
       return;
@@ -921,7 +964,8 @@ class App {
       head.append(el('h3', {}, 'Fabrication dossier — A3 landscape'));
       // The dossier is a complete HTML document; show it inside a shadow root (no frame needed, so
       // it also works in sandboxed viewers), scaled to the width of the dock.
-      const zoom = Math.max(0.3, Math.min(1, (Math.min(window.innerWidth * 0.56, 980) - 30) / 1650));
+      const room = d.clientWidth || document.getElementById('stage')!.clientWidth || Math.min(window.innerWidth * 0.56, 980);
+      const zoom = Math.max(0.16, Math.min(1, (room - 30) / 1650));
       const doc = this.dossier();
       const css = (/<style>([\s\S]*?)<\/style>/.exec(doc)?.[1] ?? '').replace(/(^|\})\s*html\s*\{/g, '$1:host{').replace(/(^|\})\s*body\s*\{/g, '$1.dossier-body{');
       const pages = /<body>([\s\S]*)<\/body>/.exec(doc)?.[1] ?? '';
